@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CS2 赛事订阅与提醒系统</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- 顶部导航栏 -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">CS2</div>
+        <div class="brand-text">
+          <div class="brand-title">CS2 REMINDER</div>
+          <div class="brand-subtitle">赛事订阅与开赛提醒控制台</div>
+        </div>
+      </div>
+
+      <div class="topbar-status" aria-label="系统运行状态">
+        <span class="status-pill" id="db-status-pill" title="MySQL 数据库连接状态">
+          <span class="dot"></span>
+          <span class="status-label">DB 检测中</span>
+        </span>
+        <span class="status-pill" id="redis-status-pill" title="Redis 缓存服务状态">
+          <span class="dot"></span>
+          <span class="status-label">Redis 检测中</span>
+        </span>
+        <span class="status-pill" id="scheduler-status-pill" title="APScheduler 定时任务状态">
+          <span class="dot"></span>
+          <span class="status-label">调度器检测中</span>
+        </span>
+        <a class="doc-link" href="/docs" target="_blank" rel="noopener">API 文档 ↗</a>
+      </div>
+
+      <div class="topbar-auth" id="auth-area">
+        <button class="btn btn-ghost" type="button" id="open-login-btn">登录</button>
+        <button class="btn btn-primary" type="button" id="open-register-btn">注册</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- 顶部概览与快捷操作 -->
+    <section class="hero-bar">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">即将开赛赛程</div>
+          <div class="kpi-value" id="kpi-matches">—</div>
+          <div class="kpi-hint">状态 upcoming</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">已收录战队</div>
+          <div class="kpi-value" id="kpi-teams">—</div>
+          <div class="kpi-hint">支持自定义新增</div>
+        </div>
+        <div class="kpi-card kpi-accent">
+          <div class="kpi-label">我的订阅战队</div>
+          <div class="kpi-value" id="kpi-subs">—</div>
+          <div class="kpi-hint" id="kpi-subs-hint">登录后可订阅提醒</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">我的提醒记录</div>
+          <div class="kpi-value" id="kpi-logs">—</div>
+          <div class="kpi-hint">幂等防重发送</div>
+        </div>
+      </div>
+
+      <div class="quick-actions">
+        <button class="btn btn-secondary" type="button" id="sync-matches-btn">
+          <span class="btn-icon" aria-hidden="true">↻</span>
+          <span>同步赛程</span>
+        </button>
+        <button class="btn btn-primary" type="button" id="run-reminders-btn">
+          <span class="btn-icon" aria-hidden="true">⚡</span>
+          <span>立即扫描提醒</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Tab 导航 -->
+    <nav class="tabs" role="tablist" aria-label="功能模块切换">
+      <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="matches">
+        赛程中心
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="teams">
+        战队与订阅
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="reminders">
+        提醒记录
+      </button>
+    </nav>
+
+    <!-- 面板 1：赛程中心 -->
+    <section class="panel active" id="panel-matches" role="tabpanel">
+      <div class="panel-toolbar">
+        <div class="segmented" role="group" aria-label="赛程范围筛选">
+          <button class="seg-btn active" type="button" data-match-scope="all">全部赛程</button>
+          <button class="seg-btn" type="button" data-match-scope="mine">仅看我订阅的</button>
+        </div>
+
+        <div class="toolbar-right">
+          <label class="select-wrap" for="match-status-select">
+            <span class="sr-only">赛程状态</span>
+            <select id="match-status-select" class="input select-input">
+              <option value="upcoming" selected>仅未开赛 (upcoming)</option>
+              <option value="">全部状态</option>
+              <option value="live">进行中 (live)</option>
+              <option value="finished">已结束 (finished)</option>
+              <option value="cancelled">已取消 (cancelled)</option>
+            </select>
+          </label>
+          <button class="btn btn-ghost btn-sm" type="button" id="refresh-matches-btn">刷新</button>
+        </div>
+      </div>
+
+      <div id="matches-container" class="match-grid"></div>
+    </section>
+
+    <!-- 面板 2：战队与订阅 -->
+    <section class="panel" id="panel-teams" role="tabpanel" hidden>
+      <div class="panel-toolbar">
+        <form class="search-form" id="team-search-form">
+          <input
+            type="search"
+            id="team-search-input"
+            class="input"
+            placeholder="搜索战队全称或简称（如 NaVi、FaZe）"
+            autocomplete="off"
+          />
+          <button class="btn btn-secondary" type="submit">搜索</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="team-search-reset" hidden>清空</button>
+        </form>
+
+        <button class="btn btn-primary" type="button" id="open-create-team-btn">+ 新增战队</button>
+      </div>
+
+      <div id="teams-container" class="team-grid"></div>
+    </section>
+
+    <!-- 面板 3：提醒记录 -->
+    <section class="panel" id="panel-reminders" role="tabpanel" hidden>
+      <div class="panel-toolbar">
+        <div class="toolbar-title">
+          <strong>我的开赛提醒发送记录</strong>
+          <span class="muted">展示时间已自动转换为北京时间 (UTC+8)</span>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" id="refresh-logs-btn">刷新记录</button>
+      </div>
+
+      <div id="reminders-container"></div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <span>CS2 Match Subscription &amp; Reminder System</span>
+    <span>FastAPI · SQLAlchemy · MySQL · APScheduler</span>
+  </footer>
+
+  <!-- 登录 / 注册弹窗 -->
+  <div class="modal-backdrop" id="auth-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <div class="modal-header">
+        <h2 id="auth-modal-title">账号登录</h2>
+        <button class="icon-close" type="button" data-close-modal="auth-modal" aria-label="关闭弹窗">×</button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button class="modal-tab active" type="button" data-auth-mode="login">登录</button>
+        <button class="modal-tab" type="button" data-auth-mode="register">注册新账号</button>
+      </div>
+
+      <!-- 登录表单 -->
+      <form id="login-form" class="form-stack">
+        <div class="field">
+          <label for="login-username">用户名或邮箱</label>
+          <input id="login-username" class="input" type="text" required placeholder="例如 player1 或 player1@example.com" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="login-password">密码</label>
+          <input id="login-password" class="input" type="password" required placeholder="请输入登录密码" autocomplete="current-password" />
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="login-submit-btn">立即登录</button>
+      </form>
+
+      <!-- 注册表单 -->
+      <form id="register-form" class="form-stack" hidden>
+        <div class="field">
+          <label for="register-username">用户名</label>
+          <input id="register-username" class="input" type="text" required minlength="2" maxlength="50" placeholder="2~50 个字符" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="register-email">邮箱（用于接收开赛提醒）</label>
+          <input id="register-email" class="input" type="email" required placeholder="name@example.com" autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="register-password">密码</label>
+          <input id="register-password" class="input" type="password" required minlength="6" maxlength="72" placeholder="至少 6 位" autocomplete="new-password" />
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="register-submit-btn">注册并自动登录</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 新增战队弹窗 -->
+  <div class="modal-backdrop" id="create-team-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="create-team-title">
+      <div class="modal-header">
+        <h2 id="create-team-title">新增战队</h2>
+        <button class="icon-close" type="button" data-close-modal="create-team-modal" aria-label="关闭弹窗">×</button>
+      </div>
+
+      <form id="create-team-form" class="form-stack">
+        <div class="field">
+          <label for="team-name-input">战队全称 <span class="req">*</span></label>
+          <input id="team-name-input" class="input" type="text" required maxlength="100" placeholder="例如 Team Spirit" />
+        </div>
+        <div class="field">
+          <label for="team-short-input">战队简称（选填）</label>
+          <input id="team-short-input" class="input" type="text" maxlength="20" placeholder="例如 Spirit" />
+        </div>
+        <div class="field">
+          <label for="team-logo-input">队标链接（选填）</label>
+          <input id="team-logo-input" class="input" type="url" maxlength="255" placeholder="https://example.com/logo.png" />
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" data-close-modal="create-team-modal">取消</button>
+          <button class="btn btn-primary" type="submit" id="create-team-submit-btn">确认添加</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 全局 Toast 通知 -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
