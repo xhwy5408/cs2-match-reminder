@@ -8,8 +8,8 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-cs2_reminder}
       TZ: UTC
     ports:
-      # 映射到宿主机 3307，避免与本机已有的 3306 MySQL 冲突
-      - "3307:3306"
+      # 仅绑定本机回环，避免公网暴露数据库；端口可通过 .env 的 MYSQL_HOST_PORT 调整
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       # 容器首次初始化时自动建表
@@ -29,7 +29,8 @@ services:
     container_name: cs2_reminder_redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      # 仅绑定本机回环，避免公网暴露 Redis；端口可通过 .env 的 REDIS_HOST_PORT 调整
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -48,8 +49,10 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      # 仅绑定本机回环，由同机 Nginx/OpenResty 反向代理；端口可通过 API_HOST_PORT 调整
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     environment:
+      APP_ROOT_PATH: ${APP_ROOT_PATH:-}
       DATABASE_URL: mysql+pymysql://root:${MYSQL_ROOT_PASSWORD:-cs2_root_pass}@mysql:3306/${MYSQL_DATABASE:-cs2_reminder}?charset=utf8mb4
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-cs2-docker-dev-secret-change-me}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}

@@ -7,7 +7,7 @@ from app.database import get_db
 from app.models.user import User
 
 # tokenUrl 指向登录接口路径，FastAPI 会据此在 /docs 生成右上角的 Authorize 小锁按钮
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 
 
 def get_current_user(

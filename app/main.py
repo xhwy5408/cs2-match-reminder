@@ -1,6 +1,8 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,7 +18,10 @@ from app.routers.reminders import router as reminders_router
 from app.routers.subscription import router as subscriptions_router
 from app.routers.teams import router as teams_router
 
+load_dotenv()
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+APP_ROOT_PATH = os.getenv("APP_ROOT_PATH", "").strip().rstrip("/")
 
 
 @asynccontextmanager
@@ -28,7 +33,11 @@ async def lifespan(_app: FastAPI):
         stop_scheduler()
 
 
-app = FastAPI(title="CS2 赛事订阅与提醒系统", lifespan=lifespan)
+app = FastAPI(
+    title="CS2 赛事订阅与提醒系统",
+    lifespan=lifespan,
+    root_path=APP_ROOT_PATH,
+)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

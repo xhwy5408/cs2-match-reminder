@@ -1,5 +1,8 @@
 const TOKEN_KEY = "cs2_reminder_access_token";
 
+// 自动推导部署子路径前缀（本地根路径为 ""，挂载在 /cs2/ 下时为 "/cs2"）
+const BASE_PATH = new URL(".", window.location.href).pathname.replace(/\/$/, "");
+
 const state = {
   token: localStorage.getItem(TOKEN_KEY) || "",
   user: null,
@@ -112,7 +115,10 @@ async function apiFetch(path, options = {}) {
   }
   const config = { ...options, headers };
 
-  const response = await fetch(path, config);
+  const url = path.startsWith("http")
+    ? path
+    : `${BASE_PATH}${path.startsWith("/") ? path : `/${path}`}`;
+  const response = await fetch(url, config);
   if (response.status === 204) return null;
 
   let data = null;
