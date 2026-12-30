@@ -11,7 +11,7 @@ from app.models.match import Match
 from app.models.subscription import Subscription
 from app.models.user import User
 from app.schemas.match import MatchOut, MatchSyncResult
-from app.services.match_sync import sync_mock_matches
+from app.services.match_sync import sync_matches
 
 router = APIRouter(prefix="/matches", tags=["Matches"])
 
@@ -23,7 +23,12 @@ def trigger_match_sync(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    return sync_mock_matches(db)
+    try:
+        return sync_matches(db)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
 
 @router.get("", response_model=list[MatchOut], summary="查询赛程列表")

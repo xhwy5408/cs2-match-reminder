@@ -27,7 +27,9 @@ class MatchOut(BaseModel):
 class MatchSyncResult(BaseModel):
     """赛程同步执行结果。"""
 
+    source: str = "mock"
     total_fetched: int
     created: int
     updated: int
     teams_created: int
+    skipped: int = 0

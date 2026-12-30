@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from app.core.redis_client import RedisDistributedLock
 from app.database import SessionLocal
-from app.services.match_sync import sync_mock_matches
+from app.services.match_sync import sync_matches
 from app.services.reminder_service import dispatch_upcoming_reminders
 
 load_dotenv()
@@ -42,7 +42,7 @@ def run_sync_matches_job() -> None:
             return
         db = SessionLocal()
         try:
-            result = sync_mock_matches(db)
+            result = sync_matches(db)
             logger.info("定时赛程同步完成: %s", result)
         except Exception:
             logger.exception("定时赛程同步失败")

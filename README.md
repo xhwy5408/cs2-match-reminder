@@ -135,6 +135,16 @@ docker compose down
    uvicorn app.main:app --reload
    ```
 
+### 切换真实 CS2 赛程数据源（PandaScore API，可选）
+
+默认 `MATCH_DATA_SOURCE=mock` 使用模拟数据。在 https://app.pandascore.co/ 免费注册并获取 API Token 后，在 `.env` 中配置即可自动拉取全球真实 CS2 赛程与官方战队队标（支持 Upsert 去重，零额外依赖）：
+
+```env
+MATCH_DATA_SOURCE=pandascore
+PANDASCORE_API_TOKEN=你的PandaScoreToken
+PANDASCORE_PAGE_SIZE=50
+```
+
 ### 切换真实邮件发送（可选）
 
 默认 `EMAIL_MODE=console` 会在终端打印模拟邮件，方便零配置体验。如需发往真实邮箱，在 `.env` 中修改：

@@ -693,7 +693,7 @@ async function handleSyncMatches() {
   try {
     const res = await apiFetch("/matches/sync", { method: "POST" });
     showToast(
-      `同步完成：共抓取 ${res.total_fetched} 场（新增 ${res.created}，更新 ${res.updated}，新战队 ${res.teams_created}）`,
+      `同步完成 (${res.source || "mock"})：获取 ${res.total_fetched} 场（新增 ${res.created}，更新 ${res.updated}，新战队 ${res.teams_created}${res.skipped ? `，跳过待定 ${res.skipped}` : ""}）`,
       "success"
     );
     await Promise.all([loadTeams(), loadMatches()]);
