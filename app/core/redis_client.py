@@ -122,7 +122,8 @@ def get_redis_status() -> dict[str, Any]:
         client.ping()
         return {"enabled": True, "connected": True, "detail": "pong"}
     except redis.RedisError as exc:
-        return {"enabled": True, "connected": False, "detail": str(exc)}
+        logger.warning("Redis 健康检查失败: %s", exc)
+        return {"enabled": True, "connected": False, "detail": "unavailable"}
 
 
 _UNLOCK_LUA = """

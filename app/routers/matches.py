@@ -1,8 +1,10 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_admin
 from app.core.redis_client import cache_get_json, cache_set_json, get_cache_version
 from app.database import get_db
 from app.models.match import Match
@@ -13,22 +15,27 @@ from app.services.match_sync import sync_mock_matches
 
 router = APIRouter(prefix="/matches", tags=["Matches"])
 
+MatchStatus = Literal["upcoming", "live", "finished", "cancelled"]
 
-@router.post("/sync", response_model=MatchSyncResult, summary="手动触发赛程同步（假数据）")
-def trigger_match_sync(db: Session = Depends(get_db)):
+
+@router.post("/sync", response_model=MatchSyncResult, summary="手动触发赛程同步（仅管理员）")
+def trigger_match_sync(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
     return sync_mock_matches(db)
 
 
 @router.get("", response_model=list[MatchOut], summary="查询赛程列表")
 def list_matches(
     response: Response,
-    match_status: str | None = Query(
+    match_status: MatchStatus | None = Query(
         default=None,
         alias="status",
         description="按状态筛选：upcoming / live / finished / cancelled",
     ),
     team_id: int | None = Query(default=None, gt=0, description="按参赛战队ID筛选"),
-    skip: int = Query(default=0, ge=0),
+    skip: int = Query(default=0, ge=0, le=10000),
     limit: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
@@ -67,7 +74,7 @@ def list_matches(
 # 注意：/mine 必须写在 /{match_id} 之前，否则 FastAPI 会把 "mine" 当作整数 match_id 解析并报 422
 @router.get("/mine", response_model=list[MatchOut], summary="查看我订阅战队的赛程")
 def list_my_matches(
-    match_status: str | None = Query(default="upcoming", alias="status", description="默认只看未开赛"),
+    match_status: MatchStatus | None = Query(default="upcoming", alias="status", description="默认只看未开赛"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

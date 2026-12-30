@@ -1,26 +1,34 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_admin
+from app.core.scheduler import run_dispatch_reminders_job
 from app.database import get_db
 from app.models.match import Match
 from app.models.reminder_log import ReminderLog
 from app.models.user import User
-from app.schemas.reminder import ReminderLogOut, ReminderRunResult
-from app.services.reminder_service import dispatch_upcoming_reminders
+from app.schemas.reminder import ReminderLogOut, ReminderTriggerOut
 
 router = APIRouter(prefix="/reminders", tags=["Reminders"])
 
 
-@router.post("/run", response_model=ReminderRunResult, summary="手动触发一次开赛提醒扫描")
+@router.post(
+    "/run",
+    response_model=ReminderTriggerOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="手动触发一次开赛提醒扫描（仅管理员，后台异步执行）",
+)
 def trigger_reminders(
-    remind_before_minutes: int | None = Query(
-        default=None, ge=1, le=1440, description="提前提醒窗口（分钟），不传则读取 .env 默认值 30"
-    ),
-    db: Session = Depends(get_db),
+    background_tasks: BackgroundTasks,
+    _admin: User = Depends(require_admin),
 ):
-    return dispatch_upcoming_reminders(db, remind_before_minutes=remind_before_minutes)
+    # 放入后台任务异步执行，避免逐封 SMTP 发信阻塞线程池；提醒窗口严格由服务端 .env 控制
+    background_tasks.add_task(run_dispatch_reminders_job)
+    return ReminderTriggerOut(
+        status="accepted",
+        message="提醒扫描任务已在后台启动，请稍后刷新提醒记录查看结果",
+    )
 
 
 @router.get("/logs", response_model=list[ReminderLogOut], summary="查看我的提醒发送记录")

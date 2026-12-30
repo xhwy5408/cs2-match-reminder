@@ -337,8 +337,22 @@ async function refreshAll() {
 
 // -------------------- 渲染函数 --------------------
 
+function isAdmin() {
+  return Boolean(state.user && state.user.is_admin);
+}
+
+function renderAdminControls() {
+  const show = isAdmin();
+  const ids = ["sync-matches-btn", "run-reminders-btn", "open-create-team-btn"];
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.hidden = !show;
+  });
+}
+
 function renderAuthArea() {
   const container = document.getElementById("auth-area");
+  renderAdminControls();
   if (!state.user) {
     container.innerHTML = `
       <button class="btn btn-ghost" type="button" id="open-login-btn">登录</button>
@@ -354,6 +368,7 @@ function renderAuthArea() {
     <div class="user-badge" title="${escapeHtml(state.user.email)}">
       <span class="user-avatar">${escapeHtml(initial)}</span>
       <span class="user-name">${escapeHtml(state.user.username)}</span>
+      ${isAdmin() ? '<span class="admin-pill">ADMIN</span>' : ""}
     </div>
     <button class="btn btn-ghost btn-sm" type="button" id="logout-btn">退出</button>
   `;
@@ -397,14 +412,18 @@ function renderMatches() {
   if (!state.matches.length) {
     const tip = state.matchScope === "mine"
       ? "你还没有订阅战队，或订阅的战队当前没有符合条件的比赛。"
-      : "当前筛选条件下暂无赛程，可以点击右上角「同步赛程」导入模拟数据。";
+      : isAdmin()
+        ? "当前筛选条件下暂无赛程，可以点击右上角「同步赛程」导入模拟数据。"
+        : "当前筛选条件下暂无赛程，请稍后再来查看。";
     container.innerHTML = `
       <div class="empty-state">
         <div class="empty-state-title">暂无赛程</div>
         <p>${tip}</p>
-        ${state.matchScope === "all"
+        ${state.matchScope === "all" && isAdmin()
           ? '<button class="btn btn-secondary" type="button" data-action="sync-now">立即同步赛程</button>'
-          : '<button class="btn btn-secondary" type="button" data-action="goto-teams">去订阅战队</button>'}
+          : state.matchScope === "mine"
+            ? '<button class="btn btn-secondary" type="button" data-action="goto-teams">去订阅战队</button>'
+            : ""}
       </div>
     `;
     return;
@@ -690,16 +709,8 @@ async function handleRunReminders() {
   btn.disabled = true;
   try {
     const res = await apiFetch("/reminders/run", { method: "POST" });
-    if (res.locked_skipped) {
-      showToast("已有其他任务正在扫描提醒，本次已由分布式锁安全跳过", "info");
-      return;
-    }
-    const level = res.failed > 0 ? "error" : res.sent > 0 ? "success" : "info";
-    showToast(
-      `扫描 ${res.matches_scanned} 场：发送 ${res.sent} 封，防重跳过 ${res.skipped_duplicate} 封，失败 ${res.failed} 封`,
-      level
-    );
-    await loadReminderLogs();
+    showToast(res.message || "提醒扫描任务已在后台启动", "success");
+    window.setTimeout(() => loadReminderLogs(), 1500);
   } catch (err) {
     showToast(`提醒扫描失败：${err.message}`, "error");
   } finally {
@@ -866,6 +877,7 @@ function bindEvents() {
 
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
+  renderAdminControls();
   refreshAll();
 
   // 每 30 秒刷新一次赛程倒计时

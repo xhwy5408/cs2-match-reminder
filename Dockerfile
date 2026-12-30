@@ -10,8 +10,13 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# 再拷贝应用代码与静态前端文件
-COPY app ./app
+# 创建非 root 运行用户（最小权限原则）
+RUN addgroup --system appuser && adduser --system --ingroup appuser appuser
+
+# 再拷贝应用代码与静态前端文件并赋予属主
+COPY --chown=appuser:appuser app ./app
+
+USER appuser
 
 EXPOSE 8000
 

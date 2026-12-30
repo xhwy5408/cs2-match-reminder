@@ -30,3 +30,10 @@ class ReminderRunResult(BaseModel):
     skipped_duplicate: int
     failed: int
     locked_skipped: bool = False
+
+
+class ReminderTriggerOut(BaseModel):
+    """异步触发提醒扫描任务的响应体。"""
+
+    status: str = "accepted"
+    message: str

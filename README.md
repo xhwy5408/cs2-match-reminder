@@ -65,11 +65,14 @@ flowchart LR
 
 ## 五、核心工程与安全亮点
 
-1. **认证安全与防越权**
-   - 密码使用 `bcrypt` 随机加盐存储，`UserOut` 响应模型彻底隔离 `password_hash`；
-   - 登录失败统一返回 `401` + `"用户名或密码错误"`，不区分账号不存在还是密码错误，防止账号枚举；
-   - JWT 载荷仅写入非敏感的 `sub`（用户 ID）、`iat`、`exp`，邮箱注册/登录统一小写归一化；
-   - 订阅与提醒记录接口严禁前端传入 `user_id`，统一从 `Depends(get_current_user)` 解析当前登录用户，杜绝水平越权。
+1. **认证安全、权限控制与防越权**
+   - 密码使用 `bcrypt` 随机加盐存储（按 UTF-8 字节限制 ≤ 72 字节防报错），`UserOut` 响应模型彻底隔离 `password_hash`；
+   - 登录失败统一返回 `401` + `"用户名或密码错误"`，并在账号不存在时仍执行一次 dummy bcrypt 校验消除计时侧信道枚举；
+   - 登录与注册接口接入基于 Redis Lua（及内存降级）的 IP / 账号双维度频控（超限返回 `429` + `Retry-After`）；
+   - JWT 密钥启动时强制校验强度（≥ 32 字节且拒绝默认占位串），载荷仅写入 `sub`、`iat`、`exp`，邮箱统一小写归一化；
+   - 订阅与提醒记录接口严禁前端传入 `user_id`，统一从 `Depends(get_current_user)` 解析当前登录用户，杜绝水平越权；
+   - 战队增删改、赛程同步、提醒触发 5 个写/触发接口统一由 `ADMIN_EMAILS` 管理员白名单保护（非管理员返回 `403`），提醒窗口只读服务端配置；
+   - 附加安全响应头（`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Content-Security-Policy`）、请求体大小限制（默认 1MB）、SMTP TLS 证书强校验、日志邮箱脱敏、健康检查报错脱敏、以及 `Dockerfile` 非 root 用户与 Docker Compose 最小权限数据库/Redis 密码。
 2. **查询与事务可靠性**
    - 使用 `joinedload` 预加载战队关联，消除列表接口的 **N+1 查询**；
    - 所有列表查询强制分页 (`skip` / `limit`) 并校验参数范围；
@@ -158,19 +161,19 @@ SMTP_FROM=你的邮箱
 | **认证** | `POST` | `/auth/register` | 否 | 用户注册 |
 | **认证** | `POST` | `/auth/login` | 否 | 登录获取 JWT Token（OAuth2 表单） |
 | **认证** | `GET` | `/auth/me` | 是 | 获取当前登录用户信息 |
-| **战队** | `POST` | `/teams` | 否 | 新增战队（失效 `teams` 缓存） |
+| **战队** | `POST` | `/teams` | 管理员 | 新增战队（失效 `teams` 缓存，禁换行与非法 URL） |
 | **战队** | `GET` | `/teams` | 否 | 战队列表（支持搜索、分页与 Redis 缓存） |
 | **战队** | `GET` | `/teams/{team_id}` | 否 | 单支战队详情 |
-| **战队** | `PATCH` | `/teams/{team_id}` | 否 | 局部更新战队（失效 `teams`/`matches` 缓存） |
-| **战队** | `DELETE` | `/teams/{team_id}` | 否 | 删除战队（失效 `teams` 缓存） |
+| **战队** | `PATCH` | `/teams/{team_id}` | 管理员 | 局部更新战队（失效 `teams`/`matches` 缓存） |
+| **战队** | `DELETE` | `/teams/{team_id}` | 管理员 | 删除战队（失效 `teams` 缓存） |
 | **订阅** | `POST` | `/subscriptions` | 是 | 订阅战队 |
 | **订阅** | `GET` | `/subscriptions` | 是 | 查看我订阅的战队列表 |
 | **订阅** | `DELETE` | `/subscriptions/{team_id}` | 是 | 取消订阅指定战队 |
-| **赛程** | `POST` | `/matches/sync` | 否 | 手动触发赛程同步（Upsert + 失效缓存） |
+| **赛程** | `POST` | `/matches/sync` | 管理员 | 手动触发赛程同步（Upsert + 失效缓存） |
 | **赛程** | `GET` | `/matches` | 否 | 赛程列表（支持筛选、分页与 Redis 缓存） |
 | **赛程** | `GET` | `/matches/mine` | 是 | 查看我订阅战队的赛程 |
 | **赛程** | `GET` | `/matches/{match_id}` | 否 | 单场比赛详情 |
-| **提醒** | `POST` | `/reminders/run` | 否 | 手动触发一次开赛提醒扫描（带分布式锁） |
+| **提醒** | `POST` | `/reminders/run` | 管理员 | 后台异步触发开赛提醒扫描（`202 Accepted` + 分布式锁） |
 | **提醒** | `GET` | `/reminders/logs` | 是 | 查看我的提醒发送记录 |
 
 ---
@@ -179,7 +182,7 @@ SMTP_FROM=你的邮箱
 
 ### 1. 单元测试
 
-覆盖 Redis 分布式锁的**互斥抢锁、释放重入、Lua token 归属校验防误删、Redis 故障优雅降级** 4 个核心场景：
+覆盖 Redis 分布式锁（互斥、释放重入、Lua 防误删、故障降级）以及安全加固（强密钥校验、管理员 RBAC、限流、恒定耗时校验、SMTP SSL、健康检查脱敏、异步触发、字节长度/URL 协议校验、安全响应头与请求体上限）共 **19 项**单元测试：
 
 ```powershell
 python -m unittest discover -s tests -v
