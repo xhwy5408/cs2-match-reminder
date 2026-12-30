@@ -62,7 +62,17 @@ app = FastAPI(
     openapi_url="/openapi.json" if DOCS_ENABLED else None,
 )
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+class RootPathSafeStaticFiles(StaticFiles):
+    """兼容 Nginx 剥离前缀（如 /cs2/）与 FastAPI root_path 共存时的静态文件路径解析。"""
+
+    def get_path(self, scope) -> str:
+        path = scope.get("path", "")
+        if path.startswith("/static/"):
+            return super().get_path({**scope, "root_path": "/static"})
+        return super().get_path(scope)
+
+
+app.mount("/static", RootPathSafeStaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.middleware("http")

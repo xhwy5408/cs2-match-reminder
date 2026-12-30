@@ -9,7 +9,7 @@ from starlette.requests import Request
 
 os.environ.setdefault("JWT_SECRET_KEY", secrets.token_hex(32))
 
-from app.main import app, security_middleware
+from app.main import STATIC_DIR, RootPathSafeStaticFiles, app, security_middleware
 from app.schemas.team import TeamCreate, TeamUpdate
 from app.schemas.user import UserRegister
 from app.services.email_sender import mask_email
@@ -98,6 +98,23 @@ class TestSecurityBatchC(unittest.TestCase):
             )
         )
         self.assertEqual(too_big.status_code, 413)
+
+    def test_static_files_resolves_under_stripped_root_path(self):
+        sf = RootPathSafeStaticFiles(directory=STATIC_DIR)
+
+        rel_css = sf.get_path({"path": "/static/styles.css", "root_path": "/cs2/static"})
+        self.assertEqual(rel_css, "styles.css")
+        _, stat_css = sf.lookup_path(rel_css)
+        self.assertIsNotNone(stat_css)
+
+        rel_js = sf.get_path({"path": "/static/app.js", "root_path": "/cs2/static"})
+        self.assertEqual(rel_js, "app.js")
+        _, stat_js = sf.lookup_path(rel_js)
+        self.assertIsNotNone(stat_js)
+
+        # 未剥离前缀时同样兼容
+        rel_unstripped = sf.get_path({"path": "/cs2/static/styles.css", "root_path": "/cs2/static"})
+        self.assertEqual(rel_unstripped, "styles.css")
 
 
 if __name__ == "__main__":
